@@ -58,6 +58,36 @@ def show_running_window():
             return
 
 
+class StreetView:
+    """Opens Google Street View in a second window. The page calls `street_view` when the user asks for it."""
+
+    # pywebview offers every public name of this class to the page, so the rest starts with "_".
+    def __init__(self):
+        self._window = None
+
+    def street_view(self, url):
+        import webview
+
+        if not str(url).startswith("https://www.google.com/maps/@?api=1&map_action=pano&"):
+            return False
+        if self._window:
+            self._window.load_url(url)
+            self._window.restore()
+        else:
+            screen = webview.screens[0]
+            self._window = webview.create_window("Street View", url, width=screen.width // 2, height=screen.height - 80,
+                                                 x=screen.width // 2, y=20)
+            self._window.events.closed += self._forget
+        return True
+
+    def _forget(self):
+        self._window = None
+
+    def _close(self):
+        if self._window:
+            self._window.destroy()
+
+
 def main():
     if "--make-shortcut" in sys.argv:
         return make_shortcut()
@@ -72,8 +102,10 @@ def main():
         server = app.make_server(0)
     app.AI.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    webview.create_window(TITLE, f"http://127.0.0.1:{server.server_address[1]}/", width=1500, height=950,
-                          min_size=(900, 640), maximized=True, background_color="#000000")
+    street = StreetView()
+    window = webview.create_window(TITLE, f"http://127.0.0.1:{server.server_address[1]}/", width=1500, height=950,
+                          min_size=(900, 640), maximized=True, background_color="#000000", js_api=street)
+    window.events.closed += street._close  # the app ends only when no window is left
     webview.start(icon=str(ICON))
     server.shutdown()
     return None

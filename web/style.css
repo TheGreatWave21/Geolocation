@@ -38,14 +38,55 @@ h2 { font-size: 20px; font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; }
 body.drop :is(#start, #find) { box-shadow: inset 0 0 0 3px var(--turq); }
 
-#area { left: 24px; top: 24px; width: 300px; padding: 24px; display: grid; gap: 12px; }
+#area { left: 24px; top: 24px; width: 380px; padding: 24px; display: grid; gap: 12px; }
 .ready #area { top: 184px; }
+#areaPhoto { width: 100%; max-height: 34vh; object-fit: contain; object-position: left; border-radius: 12px; }
 #area .pill { font-size: 16px; padding: 8px 18px; justify-self: start; }
 
 #find { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(420px, 1fr) 1.25fr; }
+#find[data-main=photo] { grid-template-columns: minmax(400px, 1fr) 2fr; }
 #side { display: flex; flex-direction: column; gap: 28px; padding: 40px 0 32px 40px; min-height: 0; overflow: auto; z-index: 1; }
-#findPhoto { max-width: 100%; height: 38vh; object-fit: contain; object-position: left; flex: none; clip-path: inset(0 round 24px); align-self: start; }
-#globe { width: 100%; height: 100vh; cursor: grab; touch-action: none; }
+#findPhoto { max-width: 100%; height: 26vh; object-fit: contain; object-position: left; display: block; clip-path: inset(0 round 24px); }
+#globe { width: 100%; height: 100vh; cursor: grab; touch-action: none; grid-area: 1 / 2; }
+#swap { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; position: relative; align-self: start; max-width: 100%; flex: none; border-radius: 24px; }
+#swap #globe { width: 26vh; height: 26vh; display: block; pointer-events: none; }
+#swap span { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; background: #000; border-radius: 99px; padding: 5px 14px 5px 6px; font-size: 15px; }
+#swap b { font-weight: 400; }
+#swap kbd, .tool kbd { font: 600 13px/22px Bahnschrift, "Segoe UI", sans-serif; min-width: 22px; height: 22px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px currentColor; text-align: center; }
+#swap:hover span { background: var(--turq); color: #000; }
+[data-main=photo] #findPhoto, [data-main=globe] #lab { display: none; }
+
+#lab { grid-area: 1 / 2; min-width: 0; min-height: 0; height: 100vh; display: flex; flex-direction: column; background: #0b0b0b; }
+#table { flex: 1; min-height: 0; display: flex; }
+#bench { flex: 1; min-width: 0; width: 0; height: 100%; cursor: grab; touch-action: none; }
+#bench:active { cursor: grabbing; }
+#facts { display: none; width: 48%; overflow: auto; padding: 24px; user-select: text; font-size: 15px; }
+.reading #facts { display: block; }
+#facts h3 { font-size: 17px; font-weight: 600; margin: 20px 0 8px; }
+#facts h3:first-child { margin-top: 0; }
+#facts dl { display: grid; grid-template-columns: minmax(110px, 2fr) 3fr; gap: 5px 16px; }
+#facts dt { color: var(--soft); }
+#facts dd { margin: 0; overflow-wrap: anywhere; }
+#facts pre { font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#facts pre.grid { white-space: pre; overflow-x: auto; }
+#facts img { max-width: 100%; border-radius: 12px; display: block; margin-bottom: 12px; }
+#facts .pill { font-size: 15px; padding: 8px 18px; margin-top: 16px; }
+#toolbar { padding: 14px 24px 0; display: grid; gap: 10px; min-height: 104px; align-content: start; font-size: 15px; }
+#toolHelp { color: var(--soft); max-width: 90ch; }
+#toolHelp b { color: var(--white); font-weight: 600; margin-right: 6px; }
+#settings { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+#settings label { display: flex; align-items: center; gap: 9px; }
+#settings input { accent-color: var(--turq); }
+#settings input[type=range] { width: 110px; }
+#settings output { color: var(--turq); min-width: 3ch; }
+#settings select { font: inherit; color: inherit; background: #242424; border: 0; border-radius: 99px; padding: 4px 10px; }
+#labNote { color: var(--turq); }
+#labNote:empty { display: none; }
+#tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 24px 24px; }
+.tool { font: inherit; font-size: 15px; color: inherit; background: #1f1f1f; border: 0; border-radius: 99px; padding: 6px 15px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tool:has(kbd) { padding-left: 6px; }
+.tool:hover { background: #333; }
+.tool[aria-pressed=true] { background: var(--turq); color: #000; }
 #another { position: absolute; right: 24px; top: 24px; font-size: 15px; padding: 8px 18px; }
 #ask { display: grid; gap: 16px; justify-items: start; max-width: 620px; }
 #ask h2 { font-size: 32px; line-height: 1.15; }
@@ -59,6 +100,12 @@ body.drop :is(#start, #find) { box-shadow: inset 0 0 0 3px var(--turq); }
 .choice kbd, .result kbd { font: 600 15px/30px Bahnschrift, "Segoe UI", sans-serif; width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--white); text-align: center; flex: none; }
 .choice[data-key=esc] kbd { width: auto; padding: 0 9px; border-radius: 99px; }
 .choice[data-key=""] { padding-left: 14px; }
+.choice[aria-pressed=true] { background: var(--turq); color: #000; }
+.choice[aria-pressed=true] kbd { box-shadow: inset 0 0 0 1.5px #000; }
+.choice[data-key=enter] kbd { width: auto; padding: 0 9px; border-radius: 99px; }
+.choice.next { background: var(--white); color: #000; }
+.choice.next kbd { box-shadow: inset 0 0 0 1.5px #000; }
+.choice.next:hover { background: var(--turq); color: #000; }
 .choice i { font: 20px "Segoe UI", sans-serif; color: var(--soft); }
 .choice.quiet { background: none; color: var(--soft); }
 .choice:hover, .result:hover { background: #2b2b2b; color: var(--white); }
@@ -75,7 +122,9 @@ body.drop :is(#start, #find) { box-shadow: inset 0 0 0 3px var(--turq); }
 #size { position: absolute; right: 24px; bottom: 24px; margin: 0; padding: 14px 22px; border-radius: 24px; background: #000; text-align: right; pointer-events: none; color: var(--soft); }
 #size:empty { display: none; }
 #another { background: #000; }
-#find[data-step=results] #findPhoto { height: 26vh; }
+[data-main=photo] #another { right: auto; top: auto; left: 40px; bottom: 24px; z-index: 2; }
+[data-main=photo] #size { right: auto; bottom: auto; left: calc(26vh + 52px); top: 40px; padding: 0; background: none; text-align: left; width: 150px; font-size: 14px; }
+[data-main=photo] #size b { font-size: 22px; }
 #find[data-step=results] .result { padding-block: 8px; }
 #size b { display: block; font-size: 32px; font-weight: 600; color: var(--turq); }
 .field { display: grid; gap: 10px; width: 100%; }
@@ -109,7 +158,7 @@ body.drop :is(#start, #find) { box-shadow: inset 0 0 0 3px var(--turq); }
 #labels div { position: fixed; left: 0; top: 0; background: var(--card); border-radius: 99px; padding: 6px 15px; white-space: nowrap; pointer-events: none; font-size: 15px; }
 #labels b { color: var(--turq); font-weight: 400; margin-left: 10px; }
 #marks { overflow: visible; fill: none; stroke-width: 2; }
-@media (max-width: 860px) { #find { grid-template-columns: 1fr; } #globe { position: absolute; inset: 0; opacity: .35; } #side { padding-right: 24px; } }
-@media (max-height: 760px) { #findPhoto { height: 28vh; } #side { gap: 18px; padding-top: 24px; } #ask h2 { font-size: 26px; } }
+@media (max-width: 860px) { #find { grid-template-columns: 1fr; } #globe { position: absolute; inset: 0; opacity: .35; } #side { padding-right: 24px; } #find[data-main=photo] { grid-template-columns: 1fr; overflow: auto; } #lab { grid-area: 2 / 1; height: 90vh; } #swap #globe { position: static; opacity: 1; } }
+@media (max-height: 760px) { #side { gap: 18px; padding-top: 24px; } #ask h2 { font-size: 26px; } }
 @media (max-width: 1100px) { #compass { top: 176px; } #keys { gap: 6px 12px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

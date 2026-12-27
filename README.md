@@ -12,19 +12,40 @@ Then open **Geolocation** from the Start menu. To keep it on the taskbar, right-
 
 Without installing anything, `python app.py` runs the app in the browser.
 
-To see what it does, choose **Try the Kraków demo**, press **G** to fit the model and **Space** to lock it.
+The Kraków demo has no button at the moment. It still opens at `http://127.0.0.1:8710/?demo` while the app runs.
 
 ## Use your own photo
 
-1. Open a photo (JPEG, PNG or WebP). If it contains a GPS position, the app offers to go there.
-2. Answer up to three questions about what you see. **N** means "not sure". The globe fades the places that no longer fit.
+1. Open a photo (JPEG, PNG or WebP). If it contains a GPS position, the app offers to go there. The photo opens large, with the photo tools below it (see further down).
+2. Answer up to six questions about what you see, then mark what else is around, such as a train station or a church. **N** means "not sure". The globe fades the places that no longer fit.
 3. Type a clue, such as a country or a name on a sign, or choose **No idea**. The AI then shades the area where the photo was probably taken and says how large it is.
-4. Make the area smaller: rule out countries or spots with **Not here**, or press **W** for a wider area. Click the globe or choose a country, then type a name you can read in the photo to find the street. The map around it is downloaded once and saved in `data/regions`.
+4. Make the area smaller: rule out countries or spots with **Not here**, or press **W** for a wider area. Click the globe or choose a country, then press **S** to find spots nearby where everything you marked lies close together, or type a name you can read in the photo. The map around it is downloaded once and saved in `data/regions`.
 5. Click where the photographer stood, turn with **J** and **L**, then press **V**.
+   Press **E** in any of these views to open Google Street View at that spot, looking the same way. This needs internet and sends Google the position, never the photo.
 6. Press **P**, click a building corner in the photo, then click the same corner on the model or the map. Set at least five pins, spread from left to right and from near to far.
 7. Press **G** to fit. Correct by hand if needed, then press **Space**.
 
-The photo never leaves the computer. The name search sends only the typed text and a rough area to OpenStreetMap's Nominatim service.
+The photo never leaves the computer. The name search sends only the typed text and a rough area to OpenStreetMap's Nominatim service. The surroundings search sends only the chosen spot and the kinds of places to the Overpass service.
+
+## Photo tools
+
+They stay available while you answer the questions. Scroll to zoom, drag to move, and press **V** to swap the photo and the globe.
+
+| Key | Tool | Shows |
+|---|---|---|
+| 0 | Photo | the photo itself |
+| 1 | Magnifier | small and dark details |
+| 2 | Clone detection | areas that appear twice |
+| 3 | Error level | parts that react differently to being saved again |
+| 4 | Noise | the grain without the picture |
+| 5 | Level sweep | a narrow slice of brightness |
+| 6 | Light direction | where brightness changes (luminance gradient) |
+| 7 | PCA | colours sorted by how much they vary |
+| 8 | Metadata | what the camera and programs wrote |
+| 9 | Geo tags | the saved position |
+| | Hidden preview, Credentials, JPEG, Text in file | preview image, C2PA history, how the file was saved, readable text |
+
+These tools give hints, not proof. In a test with 29 photos, clone detection found 21 of 29 planted copies and marked something on 2 of 29 untouched photos. The signature of Content Credentials is not checked.
 
 ## Keys
 
@@ -48,7 +69,7 @@ The photo never leaves the computer. The name search sends only the typed text a
 - **A bad pin could shift it ... m** leaves out each pin in turn and solves again. This is the better sign of a reliable position.
 - The ground is assumed to be flat. Building heights come from OpenStreetMap, often only from the number of floors.
 - After the lock, cars, trees and people are smeared over the road and walls, because the map does not contain them.
-- The AI finds a region, not a street. The shaded area holds 80% of the chance. In a test with 14 new photos it contained the right place 12 times, and its typical size was 765,000 km², about twice Germany. The wider area (95%) contained it all 14 times, but was typically 2.1 million km².
+- The AI finds a region, not a street. The shaded area holds 80% of the chance. In a test with 14 new photos it contained the right place 12 times, and its typical size was 765,000 km², about twice Germany. The wider area (95%) contained it all 14 times, but was typically 2.1 million km². Answering the questions made the typical area about 19% smaller, but one answer pushed the right place out (11 of 14 left inside).
 
 ## Tests
 
@@ -61,6 +82,7 @@ The photo never leaves the computer. The name search sends only the typed text a
 
 - `app.py`: local server, map download and name search
 - `desktop.py`, `install.py`: app window, installation and shortcut
+- `web/js/lab.js`, `lab-worker.js`, `forensics.js`, `metadata.js`: photo tools, their image maths and the file reader
 - `ai.py`: location AI, in a process of its own
 - `web/js/find.js`, `guess.js`, `globe.js`: questions, how answers and AI are combined, globe
 - `web/js/solver.js`: camera maths
@@ -75,5 +97,7 @@ The photo never leaves the computer. The name search sends only the typed text a
 - Location AI: [GeoCLIP](https://github.com/VicenteVivan/geo-clip)
 - Name search: [Nominatim](https://nominatim.org), © OpenStreetMap contributors
 - Countries: [Natural Earth](https://www.naturalearthdata.com). Towns: [GeoNames](https://www.geonames.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Terrain and coasts: ETOPO5, NOAA National Centers for Environmental Information
 - Climate zones: Kottek et al. (2006), World Map of the Köppen-Geiger climate classification updated
+- The choice of photo tools follows [Forensically](https://29a.ch/photo-forensics/) by Jonas Wagner. The code is our own.
 - 3D library: [three.js](https://threejs.org), MIT licence

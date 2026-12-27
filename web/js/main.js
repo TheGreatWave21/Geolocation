@@ -1,5 +1,6 @@
 import { View } from './scene.js';
 import { Find } from './find.js';
+import { Lab } from './lab.js';
 import { readExif } from './exif.js';
 import { dotText } from './dots.js';
 import { drawMap, drawMini, drawPicker, nearestCorner } from './map.js';
@@ -59,7 +60,7 @@ function go(screen) {
 
 async function usePhoto(url, credit = '') {
   const image = $('photo');
-  image.src = url;
+  image.src = $('areaPhoto').src = url;
   await image.decode();
   app.photo = { W: image.naturalWidth, H: image.naturalHeight, credit };
   view.setPhoto(image, app.photo.W, app.photo.H);
@@ -73,10 +74,11 @@ function useRegion(region) {
 async function openFile(file) {
   if (!file) return;
   try {
-    const facts = readExif(await file.arrayBuffer());
+    const buffer = await file.arrayBuffer(), facts = readExif(buffer);
     await usePhoto(URL.createObjectURL(file));
     app.facts = facts;
     go('find');
+    lab.open(file, $('photo'), buffer).catch((e) => lab.note(e.message));
     find.start($('photo').src, $('photo'), facts).catch((e) => alertStart(e.message));
   } catch (error) {
     alertStart(error.name === 'EncodingError' ? 'This file cannot be opened. Use a JPEG, PNG or WebP photo.'
@@ -96,7 +98,7 @@ async function openArea(lat, lon, label) {
   if (app.facts.lat === lat && app.facts.lon === lon) placeCamera(...app.target.at, app.facts.heading);
   go('place');
 }
-const find = new Find(api, openArea);
+const find = new Find(api, openArea), lab = new Lab((lat, lon) => find.showPlace(lat, lon));
 function placeCamera(x, y, heading) {
   const { W, H } = app.photo, old = app.pose;
   const f = old?.f ?? (Math.max(W, H) * (app.facts?.focal35 || 28)) / 36;
@@ -178,11 +180,11 @@ function flight(now) {
 // ---------- keys
 
 const ADJUST = [['w a s d', 'move'], ['j l', 'turn'], ['i k', 'tilt'], ['n m', 'zoom'], ['r f', 'height'], ['u o', 'roll'], ['x', 'fine'],
-  ['b', 'blink'], ['p', 'add pin'], ['t', 'foot of wall'], ['z', 'undo pin'], ['g', 'auto-fit'], ['v', 'map'], [' ', 'lock']];
+  ['b', 'blink'], ['p', 'add pin'], ['t', 'foot of wall'], ['z', 'undo pin'], ['g', 'auto-fit'], ['e', 'Street View'], ['v', 'map'], [' ', 'lock']];
 const KEYS = {
   start: [], find: [], adjust: ADJUST,
-  place: [['w a s d', 'move'], ['j l', 'turn'], ['v', 'see the photo']],
-  locked: [['w a s d', 'fly'], ['j l', 'turn'], ['i k', 'tilt'], ['r f', 'up, down'], ['c', 'copy position'], ['p', 'replay'], ['v', 'back to photo']],
+  place: [['w a s d', 'move'], ['j l', 'turn'], ['e', 'Street View'], ['v', 'see the photo']],
+  locked: [['w a s d', 'fly'], ['j l', 'turn'], ['i k', 'tilt'], ['r f', 'up, down'], ['c', 'copy position'], ['e', 'Street View'], ['p', 'replay'], ['v', 'back to photo']],
 };
 const HELD = new Set('wasdjliknmrfuo');
 
@@ -209,7 +211,18 @@ function markKeys() {
     b.classList.toggle('on', (k === 'x' && app.fine) || (k === 'b' && app.blink) || (k === 'p' && !!app.pinning) || (k === 't' && !!app.pins.at(-1)?.ground && app.screen === 'adjust'));
   }
 }
+/** Google Street View at the camera's place, looking the same way. Only the position is sent, never the photo. */
+function streetView() {
+  const [x, y] = app.pose ? [app.pose.x, app.pose.y] : app.target?.at ?? app.map.centre, [lat, lon] = toLatLon(app.region, x, y);
+  const look = app.pose ? `&heading=${Math.round((app.pose.yaw / DEG + 360) % 360)}&pitch=${Math.round(app.pose.pitch / DEG)}&fov=${Math.round(Math.max(30, Math.min(100, (2 * halfView()) / DEG)))}` : '';
+  const url = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lon.toFixed(6)}${look}`;
+  if (window.pywebview?.api?.street_view) window.pywebview.api.street_view(url).catch(() => hint('Street View could not open', 5));
+  else window.open(url, '_blank', 'noopener');
+  hint('Street View shows the nearest place Google photographed. Compare it with your photo', 7);
+}
+
 function press(k) {
+  if (k === 'e' && KEYS[app.screen].some(([keys]) => keys === 'e') && app.region) return streetView();
   if (!KEYS[app.screen].some(([keys]) => (keys === ' ' ? k === ' ' : keys.split(' ').includes(k)))) return;
   if (app.screen === 'place' && !app.pose) return;
   if (HELD.has(k)) { down.add(k); if (app.screen === 'locked' && app.fly) app.fly.done = finishFlight(); }
@@ -268,10 +281,16 @@ function move(dt) {
 
 addEventListener('keydown', (e) => {
   if (app.screen === 'find' && e.key === 'Escape') { find.key('esc'); e.preventDefault(); return; }
-  if (e.target.matches('input') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches('select, input:not([type=range], [type=checkbox])') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && app.pinning) return press('p');
   const k = e.key.toLowerCase();
-  if (app.screen === 'find') { if (!e.repeat && find.key((e.shiftKey ? 'shift+' : '') + k)) e.preventDefault(); return; }
+  if (app.screen === 'find') {
+    if (e.repeat || (k === 'enter' && e.target.matches('button'))) return;
+    const tool = lab.key(k);
+    if (tool) find.lookAt('photo');
+    if (tool || find.key((e.shiftKey ? 'shift+' : '') + k)) e.preventDefault();
+    return;
+  }
   if (k === ' ' && e.target.matches('button')) return;
   if (k === ' ') e.preventDefault();
   if (!e.repeat) press(k);
@@ -324,10 +343,11 @@ $('mini').onwheel = (e) => { app.miniScale = Math.max(0.8, Math.min(14, app.mini
 $('mini').ontransitionend = redraw;
 
 $('another').onclick = () => $('file').click();
+$('street-view').onclick = streetView;
 $('elsewhere').onclick = () => { if (app.photo.credit) return go('start'); go('find'); find.render(); };
 $('open').onclick = () => $('file').click();
 $('file').onchange = (e) => { openFile(e.target.files[0]); e.target.value = ''; };
-$('demo').onclick = () => startDemo().catch((e) => alertStart(e.message));
+if (new URLSearchParams(location.search).has('demo')) startDemo().catch((e) => alertStart(e.message));   // hidden for now, still used by the tests
 addEventListener('dragover', (e) => { e.preventDefault(); body.classList.add('drop'); });
 addEventListener('dragleave', () => body.classList.remove('drop'));
 addEventListener('drop', (e) => { e.preventDefault(); body.classList.remove('drop'); openFile(e.dataTransfer.files[0]); });
@@ -346,8 +366,13 @@ function nearestStreet({ x, y }) {
   }
   return name;
 }
+/** Whole words only: "Katrineholms kommun" becomes "Katrineholms". */
+function shortName(name) {
+  const cut = name.length > 14 ? name.slice(0, 15).replace(/\s+\S*$/, '') : name;
+  return cut.slice(0, 14);
+}
 function drawWhere() {
-  put($('city'), dotText((app.region.place || 'Unnamed').slice(0, 14)));
+  put($('city'), dotText(shortName(app.region.place || 'Unnamed')));
   $('street').textContent = nearestStreet({ x: app.pose.x + 15 * Math.sin(app.pose.yaw), y: app.pose.y + 15 * Math.cos(app.pose.yaw) }) || 'Away from named streets';
   const [lat, lon] = toLatLon(app.region, app.pose.x, app.pose.y);
   $('position').textContent = `${Math.abs(lat).toFixed(5)} ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)} ${lon < 0 ? 'W' : 'E'}`;
@@ -450,7 +475,7 @@ function tick(now) {
   move(dt);
   if (app.screen === 'locked') flight(now);
   body.classList.toggle('blinkoff', app.screen === 'adjust' && app.blink && now % 1000 > 500);
-  if (app.screen === 'find' && find.world) find.globe.draw(dt);
+  if (app.screen === 'find' && find.world) { find.globe.draw(dt); if (find.main === 'photo') lab.draw(); }
   if (dirty || (movedAt !== null && app.screen === 'adjust')) {
     dirty = false;
     if (app.screen === 'place') {
@@ -466,4 +491,4 @@ new ResizeObserver(() => body.style.setProperty('--keys', $('keys').offsetHeight
 $('title').innerHTML = dotText('Geolocation');
 view.resize(innerWidth, innerHeight);
 requestAnimationFrame(tick);
-window.geolocation = { app, find, project };  // handy in the browser console and for tests
+window.geolocation = { app, find, lab, project };  // handy in the browser console and for tests

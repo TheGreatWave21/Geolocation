@@ -12,13 +12,25 @@ const NATURE = {
   palms:  [1, 0.9, 0.5, 0.05, 0.5, 0.5, 0.08, 0.02, 0.01],
 };
 
+// Land dots also know: coast (0 or 1), terrain (0 flat, 1 hills, 2 mountains), people (0 empty, 1 towns, 2 big city).
+// One dot covers 10,000 km², so a flat street in the mountains must stay possible.
+const GROUND = { flat: [1, 0.6, 0.25], hills: [0.25, 1, 0.6], mountains: [0.02, 0.3, 1] };
+const PLACE = { city: [0.03, 0.5, 1], village: [0.6, 1, 0.8], wild: [1, 0.7, 0.4] };
+
 export const QUESTIONS = [
   { id: 'side', ask: 'Which side do cars drive on?', options: [['left', 'Left'], ['right', 'Right']] },
   { id: 'script', ask: 'What does the writing look like?', options: [
     ['l', 'Latin', 'Aa'], ['c', 'Cyrillic', 'Жд'], ['a', 'Arabic', 'عر'], ['j', 'Chinese, Japanese, Korean', '漢한'], ['o', 'Another alphabet', 'Ωไ']] },
   { id: 'nature', ask: 'What grows there?', options: [
     ['green', 'Green trees or grass'], ['palms', 'Palms or jungle'], ['dry', 'Little, it is dry'], ['snow', 'Nothing, there is snow']] },
+  { id: 'ground', ask: 'How does the land look?', options: [['flat', 'Flat'], ['hills', 'Hills'], ['mountains', 'High mountains']] },
+  { id: 'sea', ask: 'Can you see the sea?', options: [['yes', 'Yes, sea or beach']] },
+  { id: 'place', ask: 'What kind of place is it?', options: [['city', 'City'], ['village', 'Small town or village'], ['wild', 'Hardly any houses']] },
 ];
+
+/** Things that are too common to find a country, but together they find a street. */
+export const NEARBY = [['station', 'Train station'], ['tram', 'Tram stop'], ['fuel', 'Petrol station'], ['church', 'Church'], ['mosque', 'Mosque'], ['supermarket', 'Supermarket'],
+  ['hotel', 'Hotel'], ['school', 'School'], ['river', 'River'], ['harbour', 'Harbour'], ['castle', 'Castle'], ['wind', 'Wind turbine']];
 
 export const plain = (text) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/ß/g, 'ss').trim();
 
@@ -29,7 +41,7 @@ export function kilometres(lat1, lon1, lat2, lon2) {
 
 /** How well one land dot fits all answers. Unanswered questions do not change anything. */
 export function fits(world, dot, answers) {
-  const [lat, lon, c, climate] = dot, country = world.countries[c];
+  const [lat, lon, c, climate, coast, terrain, people] = dot, country = world.countries[c];
   let chance = 1;
   if (answers.side) chance *= (country[3] === 1) === (answers.side === 'left') ? 1 : 0.03;
   if (answers.script) {
@@ -38,6 +50,9 @@ export function fits(world, dot, answers) {
     chance *= has ? 1 : answers.script === 'l' ? 0.15 : 0.02;
   }
   if (answers.nature) chance *= NATURE[answers.nature][climate];
+  if (answers.ground) chance *= GROUND[answers.ground][terrain];
+  if (answers.sea) chance *= coast ? 1 : 0.04;
+  if (answers.place) chance *= PLACE[answers.place][people];
   if (answers.idea?.countries?.length) chance *= answers.idea.countries.includes(c) ? 1 : 0.01;
   if (answers.idea?.city) chance *= Math.max(0.005, Math.exp(-((kilometres(lat, lon, answers.idea.city[1], answers.idea.city[2]) / 90) ** 2)));
   return chance;

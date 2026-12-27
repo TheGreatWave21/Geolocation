@@ -48,6 +48,29 @@ class SearchTest(unittest.TestCase):
         self.assertIn("q=Ascot+Premium+Hotel", opened.call_args[0][0].full_url)
 
 
+class NearbyTest(unittest.TestCase):
+    ANSWER = {"elements": [
+        {"type": "node", "lat": 50.0, "lon": 20.0, "tags": {"railway": "station", "name": "North"}},
+        {"type": "way", "center": {"lat": 50.0002, "lon": 20.0002}, "tags": {"railway": "station", "name": "North"}},
+        {"type": "node", "lat": 50.1, "lon": 20.0, "tags": {"railway": "halt", "name": "South"}},
+        {"type": "node", "lat": 50.3, "lon": 20.0, "tags": {"railway": "station", "name": "Alone"}},
+        {"type": "node", "lat": 50.003, "lon": 20.0, "tags": {"amenity": "fuel", "name": "Shell"}},
+        {"type": "way", "center": {"lat": 50.1005, "lon": 20.0}, "tags": {"amenity": "fuel"}}]}
+
+    def test_only_complete_groups_count_and_doubles_are_merged(self):
+        places = app.nearby_places(self.ANSWER, ["fuel", "station"], 50.0, 20.0)
+        self.assertEqual([p["name"] for p in places], ["South", "North"])
+        self.assertEqual(places[0]["detail"], "petrol station, 60 m away")
+
+    def test_one_kind_is_sorted_by_distance_from_the_spot(self):
+        self.assertEqual([p["name"] for p in app.nearby_places(self.ANSWER, ["station"], 50.29, 20.0)], ["Alone", "South", "North"])
+
+    def test_the_question_starts_with_the_rarest_kind(self):
+        query = app.nearby_query(["church", "castle"], True, 50, 20, 40000)
+        self.assertLess(query.index("historic=castle"), query.index("religion=christian"))
+        self.assertIn("(around.river:400)->.first", query)
+
+
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -89,6 +112,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn(json.loads(self.status("/api/ai")[1])["state"], ("off", "loading", "ready", "failed"))
         self.assertEqual(self.status("/api/search?q=")[0], 400)
         self.assertEqual(self.status("/api/search?q=x&lat=a&lon=b")[0], 400)
+        for bad in ('with=church', 'with=river&lat=50&lon=20', 'with=church&lat=x&lon=20', 'with="];out;&lat=50&lon=20'):
+            self.assertEqual(self.status('/api/nearby?' + bad.replace('"', '%22'))[0], 400)
         # Web pages from elsewhere may send forms, but never image/jpeg without permission.
         self.assertEqual(self.status("/api/guess", data=b"x", headers={"Content-Type": "text/plain"})[0], 404)
 

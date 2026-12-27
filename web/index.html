@@ -21,15 +21,22 @@
   <p>Drop in a photo and find out where it was taken.</p>
   <div class="row">
     <button class="pill main" id="open">Open a photo</button>
-    <button class="pill" id="demo">Try the Kraków demo</button>
   </div>
   <p class="soft">The photo stays on your computer.</p>
   <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
 </main>
 
 <main id="find">
-  <div id="side"><img id="findPhoto" alt="Your photo"><div id="ask"></div></div>
+  <div id="side">
+    <button id="swap"><img id="findPhoto" alt=""><span><kbd>V</kbd><b id="swapName"></b></span></button>
+    <div id="ask"></div>
+  </div>
   <canvas id="globe" aria-hidden="true"></canvas>
+  <section id="lab" aria-label="Photo tools">
+    <div id="table"><div id="facts" tabindex="0"></div><canvas id="bench"></canvas></div>
+    <div id="toolbar"><p id="toolHelp"></p><div id="settings"></div><p id="labNote" role="status"></p></div>
+    <nav id="tools" aria-label="Tools"></nav>
+  </section>
   <p id="size" role="status"></p>
   <button id="another" class="pill">Other photo</button>
 </main>
@@ -37,7 +44,8 @@
 <div id="area" class="card">
   <h2>Where did the photographer stand?</h2>
   <p class="soft">Click the map. Drag to move it, scroll to zoom.</p>
-  <button class="pill" id="elsewhere">Other place</button>
+  <img id="areaPhoto" alt="Your photo">
+  <div class="row"><button class="pill" id="street-view">Street View</button><button class="pill" id="elsewhere">Other place</button></div>
 </div>
 
 <section id="where" class="card"><div id="city"></div><p id="street"></p><p id="position" class="soft"></p></section>

@@ -25,6 +25,11 @@ test('answers favour the right countries and never exclude one completely', () =
   for (const d of world.dots) assert.ok(fits(world, d, { side: 'left', script: 'j', nature: 'snow' }) > 0);
   assert.equal(fits(world, uk, {}), 1);
 });
+test('sea, terrain and town size favour the right places', () => {
+  const [bergen, moscow, innsbruck, berlin, sahara] = [[60.4, 5.3], [55.75, 37.6], [47.27, 11.4], [52.5, 13.4], [24, 8]].map((p) => at(...p));
+  const better = (a, b, answers) => assert.ok(fits(world, a, answers) > 1.5 * fits(world, b, answers), JSON.stringify(answers));
+  better(bergen, moscow, { sea: 'yes' }); better(innsbruck, berlin, { ground: 'mountains' }); better(berlin, innsbruck, { ground: 'flat' }); better(berlin, sahara, { place: 'city' });
+});
 test('ideas are understood in English, German and without accents', () => {
   for (const t of ['Poland', 'polen', 'PL']) assert.equal(readIdea(world, cities, t).label, 'Poland');
   for (const t of ['Kraków', 'krakow']) assert.equal(readIdea(world, cities, t).label, 'Kraków');
