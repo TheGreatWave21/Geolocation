@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# downloaded maps stay on this computer; only the demo map is shared
+data/regions/*
+!data/regions/krakow-demo.json

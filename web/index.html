@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geolocation</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5'/%3E%3Ccircle cx='5' cy='5' r='2' fill='%232fe3d3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/"}}</script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body data-screen="start">
+<img id="photo" alt="">
+<canvas id="view"></canvas>
+<canvas id="map"></canvas>
+<svg id="marks" aria-hidden="true"></svg>
+<div id="labels"></div>
+
+<main id="start">
+  <h1 id="title" aria-label="Geolocation"></h1>
+  <p>Find where a photo was taken by fitting a 3D map over it.</p>
+  <div class="row">
+    <button class="pill main" id="open">Open a photo</button>
+    <button class="pill" id="demo">Try the Kraków demo</button>
+  </div>
+  <p class="soft">You can also drop a photo anywhere on this page. It stays on your computer.</p>
+  <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+</main>
+
+<form id="area" class="card">
+  <h2>Where could it be?</h2>
+  <p id="areaHint" class="soft"></p>
+  <label for="coords">Latitude, longitude</label>
+  <input id="coords" autocomplete="off" placeholder="50.0625, 19.9470">
+  <button class="pill main" id="download">Download this area</button>
+  <p class="soft" id="privacy">Only this position is sent to the OpenStreetMap servers, never the photo.</p>
+  <p id="areaError" role="alert"></p>
+  <div id="saved"></div>
+</form>
+
+<section id="where" class="card"><div id="city"></div><p id="street"></p><p id="position" class="soft"></p></section>
+<section id="compass" class="card" aria-label="Viewing direction"></section>
+<section id="fit" class="card"><div><div id="fitNumber"></div><p id="fitText"></p><p id="fitNote" class="soft"></p></div><div id="fitBars"></div></section>
+<canvas id="mini" class="card"></canvas>
+<p id="hint" role="status"></p>
+<nav id="keys" class="card" aria-label="Controls"></nav>
+<p id="credit"></p>
+</body>
+</html>
