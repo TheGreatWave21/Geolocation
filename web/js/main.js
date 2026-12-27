@@ -466,7 +466,7 @@ function drawAdjust(now) {
   Object.assign($('photo').style, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' });
   view.drawOverlay(app.pose, app.pose.f * b.s);
   drawWhere(); drawCompass(); drawFit(); drawMarks();
-  $('marks').insertAdjacentHTML('afterbegin', drawLabels()); $('marks').dataset.now = '';
+  $('marks').insertAdjacentHTML('afterbegin', drawLabels()); delete $('marks').dataset.now;   // so that the next put() always redraws
   if (app.pinning?.u !== undefined) miniFrame = drawPicker($('mini'), app.region, app.pose, halfView(), app.miniScale, app.pins, app.pinning.mapHover);
   else drawMini($('mini'), app.region, app.pose, halfView());
   // Finding visible buildings is slow, so wait until the camera rests.
