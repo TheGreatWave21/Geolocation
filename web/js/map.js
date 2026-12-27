@@ -36,7 +36,7 @@ function cone(c, to, pose, halfView, length) {
   c.beginPath(); c.moveTo(...o); c.lineTo(...at(-halfView)); c.lineTo(...at(halfView)); c.closePath();
 }
 
-export function drawMap(canvas, region, view, pose, halfView, pins = []) {
+export function drawMap(canvas, region, view, pose, halfView, pins = [], target = null) {
   const [c, w, h] = fitCanvas(canvas);
   if (!region) return null;
   const f = frame(w, h, view.centre, view.scale);
@@ -59,6 +59,12 @@ export function drawMap(canvas, region, view, pose, halfView, pins = []) {
     cone(c, f.to, pose, halfView, 90); c.globalAlpha = 0.3; c.fillStyle = TURQ; c.fill(); c.globalAlpha = 1;
     const [x, y] = f.to([pose.x, pose.y]);
     c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill(); c.strokeStyle = '#000'; c.lineWidth = 3; c.stroke();
+  }
+  if (target) {
+    const [x, y] = f.to(target.at);
+    c.beginPath(); c.arc(x, y, 16, 0, 7); c.strokeStyle = WHITE; c.lineWidth = 2; c.stroke();
+    c.font = '600 15px Bahnschrift, sans-serif'; c.textAlign = 'left'; c.lineWidth = 5; c.strokeStyle = '#000'; c.fillStyle = WHITE;
+    c.strokeText(target.label, x + 24, y + 5); c.fillText(target.label, x + 24, y + 5);
   }
   for (const p of pins) { c.beginPath(); c.arc(...f.to([p.x, p.y]), 7, 0, 7); c.strokeStyle = WHITE; c.lineWidth = 2; c.stroke(); }
   return f;

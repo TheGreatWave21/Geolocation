@@ -1,4 +1,5 @@
 import { View } from './scene.js';
+import { Find } from './find.js';
 import { readExif } from './exif.js';
 import { dotText } from './dots.js';
 import { drawMap, drawMini, drawPicker, nearestCorner } from './map.js';
@@ -71,50 +72,31 @@ function useRegion(region) {
 }
 async function openFile(file) {
   if (!file) return;
-  const url = URL.createObjectURL(file);
   try {
     const facts = readExif(await file.arrayBuffer());
-    await usePhoto(url);
+    await usePhoto(URL.createObjectURL(file));
     app.facts = facts;
-    const saved = await listSaved(), known = facts.lat !== undefined;
-    $('coords').value = known ? `${facts.lat.toFixed(6)}, ${facts.lon.toFixed(6)}` : '';
-    $('areaHint').textContent = known
-      ? 'The photo contains a GPS position. Download the map there, or choose a saved one.'
-      : 'The photo contains no GPS position. Enter a place, or choose a saved map.';
-    $('areaError').textContent = '';
-    go('place');
-    const near = known && saved.find((r) => Math.hypot(...toLocal(r, facts.lat, facts.lon)) < r.radius * 0.6);
-    if (near) await loadSaved(near.id);
+    go('find');
+    find.start($('photo').src, $('photo'), facts).catch((e) => alertStart(e.message));
   } catch (error) {
-    alertStart(error.name === 'EncodingError' ? 'This file cannot be opened. Use a JPEG, PNG or WebP photo.' : error.message);
+    alertStart(error.name === 'EncodingError' ? 'This file cannot be opened. Use a JPEG, PNG or WebP photo.'
+      : error.name === 'NotReadableError' ? 'Windows did not let the app read this file. Copy it to another folder and try again.' : error.message);
   }
 }
 function alertStart(text) { go('start'); document.querySelector('#start .soft').textContent = text; }
 
-async function listSaved() {
-  const list = await api('/api/regions');
-  $('saved').replaceChildren(...list.map((r) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = `${r.place || 'Saved map'}, ${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}`;
-    b.onclick = () => loadSaved(r.id).catch((e) => { $('areaError').textContent = e.message; });
-    return b;
-  }));
-  return list;
-}
-async function loadSaved(id) { showArea(await api('/api/region/' + id)); }
-function showArea(region) {
+/** Open the map around a point: a saved one if it covers the point, otherwise a new download. */
+async function openArea(lat, lon, label) {
+  const saved = (await api('/api/regions')).find((r) => Math.hypot(...toLocal(r, lat, lon)) < r.radius * 0.6);
+  const region = saved ? await api('/api/region/' + saved.id)
+    : await api('/api/region', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lat, lon, radius: 500 }) });
   useRegion(region);
-  app.pose = null; app.pins = [];
-  const { lat, lon, heading } = app.facts ?? {};
-  if (lat !== undefined) {
-    const [x, y] = toLocal(region, lat, lon);
-    if (Math.hypot(x, y) < region.radius) placeCamera(x, y, heading);
-  }
-  $('areaHint').textContent = MAP_HINT;
+  Object.assign(app, { pose: null, pins: [], target: { at: toLocal(region, lat, lon), label } });
+  app.map.centre = app.target.at; app.map.scale *= 1.6;
+  if (app.facts.lat === lat && app.facts.lon === lon) placeCamera(...app.target.at, app.facts.heading);
   go('place');
 }
-const MAP_HINT = 'Click the map where the photographer stood. Drag to move the map, scroll to zoom.';
+const find = new Find(api, openArea);
 function placeCamera(x, y, heading) {
   const { W, H } = app.photo, old = app.pose;
   const f = old?.f ?? (Math.max(W, H) * (app.facts?.focal35 || 28)) / 36;
@@ -123,27 +105,12 @@ function placeCamera(x, y, heading) {
 async function startDemo() {
   const demo = await api('demo/krakow.json');
   await usePhoto(demo.photo, demo.credit);
-  app.facts = {};
+  app.facts = {}; app.target = null;
   useRegion(await api('/api/region/' + demo.region));
   app.pose = { ...demo.pose }; app.pins = demo.pins.map((p) => ({ ...p }));
-  $('areaHint').textContent = MAP_HINT;
-  listSaved();
   go('adjust');
   hint('Five corners are already marked. Press G to fit the model');
 }
-
-$('area').onsubmit = async (event) => {
-  event.preventDefault();
-  const numbers = $('coords').value.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-  if (numbers.length !== 2) { $('areaError').textContent = 'Enter two numbers, for example 50.0625, 19.9470'; return; }
-  const button = $('download');
-  button.disabled = true; button.textContent = 'Downloading…'; $('areaError').textContent = '';
-  try {
-    const region = await api('/api/region', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lat: numbers[0], lon: numbers[1], radius: 500 }) });
-    showArea(region); listSaved();
-  } catch (error) { $('areaError').textContent = error.message; }
-  button.disabled = false; button.textContent = 'Download this area';
-};
 
 // ---------- pins
 
@@ -213,7 +180,7 @@ function flight(now) {
 const ADJUST = [['w a s d', 'move'], ['j l', 'turn'], ['i k', 'tilt'], ['n m', 'zoom'], ['r f', 'height'], ['u o', 'roll'], ['x', 'fine'],
   ['b', 'blink'], ['p', 'add pin'], ['t', 'foot of wall'], ['z', 'undo pin'], ['g', 'auto-fit'], ['v', 'map'], [' ', 'lock']];
 const KEYS = {
-  start: [], adjust: ADJUST,
+  start: [], find: [], adjust: ADJUST,
   place: [['w a s d', 'move'], ['j l', 'turn'], ['v', 'see the photo']],
   locked: [['w a s d', 'fly'], ['j l', 'turn'], ['i k', 'tilt'], ['r f', 'up, down'], ['c', 'copy position'], ['p', 'replay'], ['v', 'back to photo']],
 };
@@ -300,9 +267,11 @@ function move(dt) {
 }
 
 addEventListener('keydown', (e) => {
+  if (app.screen === 'find' && e.key === 'Escape') { find.key('esc'); e.preventDefault(); return; }
   if (e.target.matches('input') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && app.pinning) return press('p');
   const k = e.key.toLowerCase();
+  if (app.screen === 'find') { if (!e.repeat && find.key((e.shiftKey ? 'shift+' : '') + k)) e.preventDefault(); return; }
   if (k === ' ' && e.target.matches('button')) return;
   if (k === ' ') e.preventDefault();
   if (!e.repeat) press(k);
@@ -354,6 +323,8 @@ $('mini').onclick = (e) => {
 $('mini').onwheel = (e) => { app.miniScale = Math.max(0.8, Math.min(14, app.miniScale * Math.exp(-e.deltaY * 0.0015))); redraw(); };
 $('mini').ontransitionend = redraw;
 
+$('another').onclick = () => $('file').click();
+$('elsewhere').onclick = () => { if (app.photo.credit) return go('start'); go('find'); find.render(); };
 $('open').onclick = () => $('file').click();
 $('file').onchange = (e) => { openFile(e.target.files[0]); e.target.value = ''; };
 $('demo').onclick = () => startDemo().catch((e) => alertStart(e.message));
@@ -479,10 +450,11 @@ function tick(now) {
   move(dt);
   if (app.screen === 'locked') flight(now);
   body.classList.toggle('blinkoff', app.screen === 'adjust' && app.blink && now % 1000 > 500);
+  if (app.screen === 'find' && find.world) find.globe.draw(dt);
   if (dirty || (movedAt !== null && app.screen === 'adjust')) {
     dirty = false;
     if (app.screen === 'place') {
-      mapFrame = drawMap($('map'), app.region, app.map, app.pose, app.pose ? halfView() : 0, app.pins);
+      mapFrame = drawMap($('map'), app.region, app.map, app.pose, app.pose ? halfView() : 0, app.pins, app.target);
       if (app.pose) { drawWhere(); drawCompass(); }
     } else if (app.screen === 'adjust') drawAdjust(now);
     else if (app.screen === 'locked') drawLocked();
@@ -494,4 +466,4 @@ new ResizeObserver(() => body.style.setProperty('--keys', $('keys').offsetHeight
 $('title').innerHTML = dotText('Geolocation');
 view.resize(innerWidth, innerHeight);
 requestAnimationFrame(tick);
-window.geolocation = { app, project };  // handy in the browser console and for tests
+window.geolocation = { app, find, project };  // handy in the browser console and for tests

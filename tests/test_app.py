@@ -1,3 +1,4 @@
+import io
 import json
 import sys
 import threading
@@ -5,6 +6,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app
@@ -33,6 +35,17 @@ class CompactTest(unittest.TestCase):
         self.assertEqual(app.check_area({"lat": 1, "lon": 2, "radius": 99999})[2], 1000)
         with self.assertRaises(ValueError):
             app.check_area({"lat": 95, "lon": 0})
+
+
+class SearchTest(unittest.TestCase):
+    def test_only_the_text_is_sent_and_the_answer_is_shortened(self):
+        found = [{"name": "Ascot Premium Hotel", "display_name": "x", "lat": "50.0617", "lon": "19.9473",
+                  "address": {"road": "Radziwiłłowska", "city": "Kraków", "country": "Poland"}}]
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(found).encode())) as opened:
+            place = app.search_places("Ascot Premium Hotel", (50, 20))[0]
+        self.assertEqual(place["detail"], "Radziwiłłowska, Kraków, Poland")
+        self.assertIsNone(opened.call_args[0][0].data)
+        self.assertIn("q=Ascot+Premium+Hotel", opened.call_args[0][0].full_url)
 
 
 class ServerTest(unittest.TestCase):
@@ -67,6 +80,17 @@ class ServerTest(unittest.TestCase):
     def test_other_hosts_and_form_posts_are_refused(self):
         self.assertEqual(self.status("/api/regions", headers={"Host": "evil.example"})[0], 403)
         self.assertEqual(self.status("/api/region", data=b"lat=1&lon=2")[0], 404)
+
+    def test_a_second_copy_cannot_take_the_same_port(self):
+        with self.assertRaises(OSError):
+            app.make_server(self.server.server_address[1])
+
+    def test_ai_and_search_answers(self):
+        self.assertIn(json.loads(self.status("/api/ai")[1])["state"], ("off", "loading", "ready", "failed"))
+        self.assertEqual(self.status("/api/search?q=")[0], 400)
+        self.assertEqual(self.status("/api/search?q=x&lat=a&lon=b")[0], 400)
+        # Web pages from elsewhere may send forms, but never image/jpeg without permission.
+        self.assertEqual(self.status("/api/guess", data=b"x", headers={"Content-Type": "text/plain"})[0], 404)
 
     def test_bad_coordinates_give_an_error_message(self):
         answer = self.status("/api/region", data=b'{"lat": 200, "lon": 0}', headers={"Content-Type": "application/json"})

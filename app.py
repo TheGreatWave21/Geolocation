@@ -3,12 +3,13 @@
     python app.py            start the app and open the browser
     python app.py --no-open  start without opening the browser
 
-Internet is needed only when a new map area is downloaded. Everything else is local.
+Internet is needed only to look up a name and to download a new map area. Photos are never sent.
 """
 import argparse
 import json
 import math
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,11 +18,17 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ai import LocationAI
+
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 REGIONS = ROOT / "data" / "regions"
 OVERPASS = ("https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter")
+SEARCH = "https://nominatim.openstreetmap.org/search"
+USER_AGENT = "geolocation-app/0.2"
+MAX_PHOTO = 12_000_000  # bytes
+AI = LocationAI()
 METRES_PER_FLOOR = 3.4
 ROOF_EXTRA = 1.5
 DEFAULT_FLOORS = 3
@@ -96,7 +103,7 @@ def download(lat, lon, radius):
     body = urllib.parse.urlencode({"data": query}).encode()
     problem = None
     for url in OVERPASS:
-        request = urllib.request.Request(url, body, {"User-Agent": "geolocation-app/0.1"})
+        request = urllib.request.Request(url, body, {"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(request, timeout=55) as answer:
                 raw = json.load(answer)
@@ -106,6 +113,29 @@ def download(lat, lon, radius):
         except (urllib.error.URLError, TimeoutError, ValueError) as error:
             problem = error
     raise ConnectionError(f"The map servers did not answer ({problem}).")
+
+
+def search_places(text, near=None):
+    """Look up a name such as "Ascot Premium Hotel". Only this text is sent, never the photo."""
+    query = {"q": text, "format": "jsonv2", "limit": 8, "accept-language": "en", "addressdetails": 1}
+    if near:  # prefer results within about 100 km
+        lat, lon = near
+        query["viewbox"] = f"{lon - 1.4},{lat + 1},{lon + 1.4},{lat - 1}"
+    request = urllib.request.Request(f"{SEARCH}?{urllib.parse.urlencode(query)}", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=12) as answer:
+            found = json.load(answer)
+    except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        raise ConnectionError(f"The name search did not answer ({error}).") from error
+    places = []
+    for item in found:
+        address = item.get("address", {})
+        town = next((address[k] for k in ("city", "town", "village", "municipality", "county") if k in address), "")
+        name = item.get("name") or item["display_name"].split(",")[0]
+        street = address.get("road", "")
+        detail = [part for part in (street, town, address.get("country", "")) if part and part != name]
+        places.append({"name": name, "detail": ", ".join(detail), "lat": float(item["lat"]), "lon": float(item["lon"])})
+    return places
 
 
 def check_area(data):
@@ -156,9 +186,41 @@ class Handler(SimpleHTTPRequestHandler):
             if not REGION_ID.fullmatch(name) or not file.is_file():
                 return self.reply(404, {"error": "This map area is not saved."})
             return self.reply(200, json.loads(file.read_text(encoding="utf-8")))
+        if path == "/api/ai":
+            return self.reply(200, {"state": AI.state, "problem": AI.problem})
+        if path == "/api/search":
+            return self.search()
         return super().do_GET()
 
+    def search(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        text = query.get("q", [""])[0].strip()[:200]
+        if not text:
+            return self.reply(400, {"error": "Enter a name first."})
+        try:
+            near = (float(query["lat"][0]), float(query["lon"][0])) if "lat" in query and "lon" in query else None
+            return self.reply(200, search_places(text, near))
+        except ValueError:
+            return self.reply(400, {"error": "The position is not a number."})
+        except ConnectionError as error:
+            return self.reply(502, {"error": f"{error} Check the internet connection and try again."})
+
+    def guess(self):
+        size = int(self.headers.get("Content-Length", 0))
+        if not 0 < size <= MAX_PHOTO:
+            return self.reply(413, {"error": "The photo is too large."})
+        try:
+            return self.reply(200, AI.guess(self.rfile.read(size)))
+        except RuntimeError as error:
+            return self.reply(503, {"error": str(error)})
+        except ValueError as error:
+            return self.reply(400, {"error": str(error)})
+
     def do_POST(self):
+        kind = self.headers.get("Content-Type") or ""
+        # Other websites cannot send image/jpeg here: the browser asks first, and this server never agrees.
+        if self.path == "/api/guess" and kind == "image/jpeg" and self.from_this_computer():
+            return self.guess()
         is_json = (self.headers.get("Content-Type") or "").startswith("application/json")
         if self.path != "/api/region" or not is_json or not self.from_this_computer():
             return self.reply(404, {"error": "Unknown request."})
@@ -180,8 +242,13 @@ class Handler(SimpleHTTPRequestHandler):
         return self.reply(200, {"id": name, **region})
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows, "reuse" would let two running copies share one port and answer in turns.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def make_server(port):
-    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(WEB)))
+    return Server(("127.0.0.1", port), partial(Handler, directory=str(WEB)))
 
 
 def main():
@@ -190,6 +257,7 @@ def main():
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
     options = parser.parse_args()
     server = make_server(options.port)
+    AI.start()
     address = f"http://127.0.0.1:{options.port}/"
     print(f"Geolocation is running at {address}  (Ctrl+C stops it)")
     if not options.no_open:

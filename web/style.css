@@ -14,8 +14,8 @@ h2 { font-size: 20px; font-weight: 600; }
 #map { cursor: crosshair; touch-action: none; }
 
 /* Each screen shows only its own parts. */
-#start, #area, #where, #compass, #fit, #mini, #keys, #map, #photo, #view, #marks, #labels, #hint, #credit { visibility: hidden; }
-[data-screen=start] #start, [data-screen=place] :is(#area, #map),
+#start, #find, #area, #where, #compass, #fit, #mini, #keys, #map, #photo, #view, #marks, #labels, #hint, #credit { visibility: hidden; }
+[data-screen=start] #start, [data-screen=find] #find, [data-screen=place] :is(#area, #map),
 [data-screen=place].ready :is(#where, #compass, #keys, #credit, #hint),
 [data-screen=adjust] :is(#where, #compass, #fit, #mini, #keys, #photo, #view, #marks, #labels, #hint, #credit),
 [data-screen=locked] :is(#where, #fit, #keys, #photo, #view, #marks, #labels, #hint, #credit) { visibility: visible; }
@@ -36,17 +36,54 @@ h2 { font-size: 20px; font-weight: 600; }
 #start { position: fixed; inset: 0; display: grid; align-content: center; justify-items: start; gap: 24px; padding: 6vw; font-size: 20px; }
 #title svg { width: min(88vw, 1000px); height: auto; display: block; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; }
-body.drop #start { box-shadow: inset 0 0 0 3px var(--turq); }
+body.drop :is(#start, #find) { box-shadow: inset 0 0 0 3px var(--turq); }
 
-#area { left: 24px; top: 24px; width: 330px; padding: 24px; display: grid; gap: 12px; }
+#area { left: 24px; top: 24px; width: 300px; padding: 24px; display: grid; gap: 12px; }
 .ready #area { top: 184px; }
-#area label { font-size: 15px; margin-bottom: -6px; }
-#coords { font: inherit; color: inherit; background: #1b1b1b; border: 0; border-radius: 99px; padding: 11px 18px; width: 100%; }
-#area .pill { font-size: 16px; padding: 10px 18px; }
-#areaError:empty { display: none; }
-#saved { display: grid; gap: 6px; max-height: 26vh; overflow: auto; }
-#saved button { text-align: left; font: inherit; color: var(--soft); background: none; border: 0; padding: 4px 0; cursor: pointer; }
-#saved button:hover { color: var(--turq); }
+#area .pill { font-size: 16px; padding: 8px 18px; justify-self: start; }
+
+#find { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(420px, 1fr) 1.25fr; }
+#side { display: flex; flex-direction: column; gap: 28px; padding: 40px 0 32px 40px; min-height: 0; overflow: auto; z-index: 1; }
+#findPhoto { max-width: 100%; height: 38vh; object-fit: contain; object-position: left; flex: none; clip-path: inset(0 round 24px); align-self: start; }
+#globe { width: 100%; height: 100vh; cursor: grab; touch-action: none; }
+#another { position: absolute; right: 24px; top: 24px; font-size: 15px; padding: 8px 18px; }
+#ask { display: grid; gap: 16px; justify-items: start; max-width: 620px; }
+#ask h2 { font-size: 32px; line-height: 1.15; }
+#ask .busy { animation: breathe 1.4s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
+.steps { display: flex; gap: 7px; }
+.steps i { width: 9px; height: 9px; border-radius: 50%; background: #3a3a3a; }
+.steps i.on { background: var(--turq); }
+.choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.choice, .result { font: inherit; font-size: 18px; color: inherit; background: #1b1b1b; border: 0; border-radius: 99px; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 9px 22px 9px 9px; }
+.choice kbd, .result kbd { font: 600 15px/30px Bahnschrift, "Segoe UI", sans-serif; width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--white); text-align: center; flex: none; }
+.choice[data-key=esc] kbd { width: auto; padding: 0 9px; border-radius: 99px; }
+.choice[data-key=""] { padding-left: 14px; }
+.choice i { font: 20px "Segoe UI", sans-serif; color: var(--soft); }
+.choice.quiet { background: none; color: var(--soft); }
+.choice:hover, .result:hover { background: #2b2b2b; color: var(--white); }
+.choice:hover kbd, .result:hover kbd { background: var(--turq); box-shadow: none; color: #000; }
+.results { display: grid; gap: 8px; width: 100%; }
+.result { border-radius: 26px; padding: 12px 22px 12px 14px; text-align: left; width: 100%; }
+.result span { flex: 1; min-width: 0; }
+.result b { display: block; font-weight: 600; font-size: 20px; }
+.result small { color: var(--soft); font-size: 15px; }
+.result i { font: 600 18px Bahnschrift, "Segoe UI", sans-serif; color: var(--turq); }
+.pair { display: flex; gap: 8px; }
+.no { font: inherit; font-size: 15px; color: var(--soft); background: none; border: 0; border-radius: 99px; padding: 0 14px; cursor: pointer; white-space: nowrap; }
+.no:hover { background: #2b2b2b; color: var(--white); }
+#size { position: absolute; right: 24px; bottom: 24px; margin: 0; padding: 14px 22px; border-radius: 24px; background: #000; text-align: right; pointer-events: none; color: var(--soft); }
+#size:empty { display: none; }
+#another { background: #000; }
+#find[data-step=results] #findPhoto { height: 26vh; }
+#find[data-step=results] .result { padding-block: 8px; }
+#size b { display: block; font-size: 32px; font-weight: 600; color: var(--turq); }
+.field { display: grid; gap: 10px; width: 100%; }
+.field label { color: var(--soft); }
+.field .row { flex-wrap: nowrap; }
+.field input { font: inherit; font-size: 18px; color: inherit; background: #1b1b1b; border: 0; border-radius: 99px; padding: 12px 22px; flex: 1; min-width: 0; user-select: text; }
+.field input::placeholder { color: #8b8b89; }
+.problem { background: var(--white); color: #000; border-radius: 18px; padding: 10px 18px; }
 
 #where { left: 24px; top: 24px; padding: 20px 24px; min-width: 250px; min-height: 136px; }
 #city svg, #fitNumber svg { display: block; height: 38px; margin-bottom: 10px; }
@@ -72,5 +109,7 @@ body.drop #start { box-shadow: inset 0 0 0 3px var(--turq); }
 #labels div { position: fixed; left: 0; top: 0; background: var(--card); border-radius: 99px; padding: 6px 15px; white-space: nowrap; pointer-events: none; font-size: 15px; }
 #labels b { color: var(--turq); font-weight: 400; margin-left: 10px; }
 #marks { overflow: visible; fill: none; stroke-width: 2; }
+@media (max-width: 860px) { #find { grid-template-columns: 1fr; } #globe { position: absolute; inset: 0; opacity: .35; } #side { padding-right: 24px; } }
+@media (max-height: 760px) { #findPhoto { height: 28vh; } #side { gap: 18px; padding-top: 24px; } #ask h2 { font-size: 26px; } }
 @media (max-width: 1100px) { #compass { top: 176px; } #keys { gap: 6px 12px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
