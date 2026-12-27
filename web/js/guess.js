@@ -3,6 +3,8 @@
 // Every answer multiplies the chance of a place by a number between 0 and 1. No number is 0,
 // because people make mistakes: a wrong answer should weaken the right place, not delete it.
 
+import { sunFits } from './sun.js';
+
 // Climate groups in world.json: 0 rainforest, 1 savanna, 2 hot dry, 3 cold dry, 4 Mediterranean,
 // 5 humid subtropical, 6 mild oceanic, 7 snowy winters, 8 polar and high mountains.
 const NATURE = {
@@ -41,7 +43,7 @@ export function kilometres(lat1, lon1, lat2, lon2) {
 
 /** How well one land dot fits all answers. Unanswered questions do not change anything. */
 export function fits(world, dot, answers) {
-  const [lat, lon, c, climate, coast, terrain, people] = dot, country = world.countries[c];
+  const [lat, lon, c, climate, coast, terrain, people, zone] = dot, country = world.countries[c];
   let chance = 1;
   if (answers.side) chance *= (country[3] === 1) === (answers.side === 'left') ? 1 : 0.03;
   if (answers.script) {
@@ -53,6 +55,7 @@ export function fits(world, dot, answers) {
   if (answers.ground) chance *= GROUND[answers.ground][terrain];
   if (answers.sea) chance *= coast ? 1 : 0.04;
   if (answers.place) chance *= PLACE[answers.place][people];
+  if (answers.sun) chance *= sunFits(answers.sun, lat, lon, zone);
   if (answers.idea?.countries?.length) chance *= answers.idea.countries.includes(c) ? 1 : 0.01;
   if (answers.idea?.city) chance *= Math.max(0.005, Math.exp(-((kilometres(lat, lon, answers.idea.city[1], answers.idea.city[2]) / 90) ** 2)));
   return chance;
@@ -182,4 +185,11 @@ export function townNear(cities, lat, lon) {
 export function readCoordinates(text) {
   const m = text.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
   return m && Math.abs(m[1]) <= 85 && Math.abs(m[2]) <= 180 ? [Number(m[1]), Number(m[2])] : null;
+}
+
+/** The best street picture of every spot: pictures less than 25 m apart show the same place. */
+export function bestSpots(results, most = 6) {
+  const spots = [];
+  for (const r of results) if (spots.length < most && spots.every((s) => kilometres(s.lat, s.lon, r.lat, r.lon) > 0.025)) spots.push(r);
+  return spots;
 }

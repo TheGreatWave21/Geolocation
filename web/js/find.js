@@ -2,7 +2,9 @@
 import { Globe } from './globe.js';
 import { QUESTIONS, NEARBY, fits, readIdea, readCoordinates, makeFinder, makeSpread, chances, searchArea, byCountry, frame, sizeText, townNear, kilometres, DOT_KM2 } from './guess.js';
 
-const $ = (id) => document.getElementById(id), LETTERS = 'ABCDEFGHIJKLM', STEPS = [...QUESTIONS.map((q) => q.id), 'near', 'idea'];
+import { measureSun, sunAnswer } from './sun.js';
+
+const $ = (id) => document.getElementById(id), LETTERS = 'ABCDEFGHIJKLM', STEPS = [...QUESTIONS.map((q) => q.id), 'near', 'sun', 'idea'];
 const LIKELY = 0.8, WIDE = 0.95;   // share of the chance inside the search area
 
 function make(tag, props = {}, ...children) {
@@ -12,10 +14,26 @@ function make(tag, props = {}, ...children) {
   return e;
 }
 
+// The four clicks that measure the height of the sun.
+const CLICKS = [
+  ['foot', 'Click the foot', 'Where a pole, sign or person touches the ground. It must stand upright on flat ground.'],
+  ['top', 'Click its top', 'The highest point of the same thing.'],
+  ['tip', 'Click the tip of its shadow', 'Where the shadow of that top falls on the ground.'],
+  ['level', 'Click the horizon', 'No horizon? Click the heads of people who stand on the same ground as the camera.'],
+];
+
+/** A smaller JPEG of the photo, for the AI on this computer. */
+export async function smallCopy(image) {
+  const s = Math.min(1, 900 / Math.min(image.naturalWidth, image.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(image.naturalWidth * s); c.height = Math.round(image.naturalHeight * s);
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(image, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
+}
+
 export class Find {
-  /** `api` talks to the local server, `openArea(lat, lon, label)` loads the map there. */
-  constructor(api, openArea) {
-    this.api = api; this.openArea = openArea;
+  /** `api` talks to the local server, `openArea(lat, lon, label)` loads the map there, `pick` lets the user click points in the photo. */
+  constructor(api, openArea, pick) {
+    this.api = api; this.openArea = openArea; this.pick = pick;
     this.globe = new Globe($('globe'));
     $('swap').onclick = (e) => { this.swap(); e.currentTarget.blur(); };
     this.ready = Promise.all(['world', 'cities'].map((n) => api(`data/${n}.json`))).then(([world, cities]) => {
@@ -40,7 +58,7 @@ export class Find {
   async start(url, image, facts) {
     await this.ready;
     const run = (this.run = Symbol('photo'));   // answers for an older photo are ignored
-    Object.assign(this, { answers: {}, guesses: null, seen: null, share: LIKELY, out: { countries: [], spots: [] }, undo: [], near: [], shown: 5, places: [], note: '', aiNote: '', history: [], chosen: null, step: null, busy: '', facts });
+    Object.assign(this, { answers: {}, guesses: null, seen: null, share: LIKELY, out: { countries: [], spots: [] }, undo: [], near: [], shown: 5, places: [], note: '', aiNote: '', history: [], chosen: null, step: null, busy: '', facts, clicks: null, size: [image.naturalWidth, image.naturalHeight] });
     this.lookAt('photo');
     $('findPhoto').src = url;
     this.globe.reset(); this.update();
@@ -57,11 +75,7 @@ export class Find {
   async askAI(image) {
     const { state } = await this.api('/api/ai');
     if (state === 'off') throw new Error('The location AI is not installed, so only your answers narrow the globe.');
-    const s = Math.min(1, 900 / Math.min(image.naturalWidth, image.naturalHeight)), c = document.createElement('canvas');
-    c.width = Math.round(image.naturalWidth * s); c.height = Math.round(image.naturalHeight * s);
-    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(image, 0, 0, c.width, c.height);
-    const body = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
-    return this.api('/api/guess', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body });
+    return this.api('/api/guess', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await smallCopy(image) });
   }
 
   /** Recalculate the search area from the answers, the exclusions and, once they have arrived, the AI guesses. */
@@ -93,6 +107,7 @@ export class Find {
     if (!back && !this.history.length) this.history = [];
     const onGlobe = (s) => s === 'results' || s === 'narrow';
     if (onGlobe(step) !== onGlobe(this.step)) this.lookAt(onGlobe(step) ? 'globe' : 'photo');
+    if (this.step === 'sun') { this.endClicks(); this.lookAt('photo'); }
     this.step = step; this.note = ''; $('find').dataset.step = step;
     if (step !== 'results' && step !== 'narrow') this.globe.marks = [];
     if (step === 'results') return this.showResults();
@@ -102,6 +117,7 @@ export class Find {
     const step = this.history.pop();
     if (!step) return;
     if (QUESTIONS.some((q) => q.id === step)) delete this.answers[step];
+    if (step === 'sun') delete this.answers.sun;
     if (step === 'idea') { delete this.answers.idea; this.places = []; }
     this.update();
     if (step !== 'narrow' && step !== 'results') { this.globe.goal = { lat: this.globe.lat, lon: this.globe.lon, zoom: 1 }; this.globe.spin = true; }
@@ -112,6 +128,33 @@ export class Find {
     if (value) this.answers[id] = value; else delete this.answers[id];
     this.update();
     this.go(STEPS[STEPS.indexOf(id) + 1]);
+  }
+
+  // ---------- the sun: only offered when the photo knows its time
+
+  startClicks() {
+    delete this.answers.sun; this.update();
+    this.clicks = {}; this.note = ''; this.lookAt('photo');
+    this.pick((point) => this.clicked(point), this.clicks);
+    this.render();
+  }
+  endClicks() { this.clicks = null; this.pick(null); }
+  undoClick() {
+    const done = CLICKS.filter(([id]) => this.clicks[id]);
+    if (!done.length) { this.endClicks(); return this.render(); }
+    delete this.clicks[done.at(-1)[0]];
+    this.pick((point) => this.clicked(point), this.clicks); this.render();
+  }
+  clicked(point) {
+    this.clicks[CLICKS.find(([id]) => !this.clicks[id])[0]] = point;
+    this.pick((p) => this.clicked(p), this.clicks);
+    if (CLICKS.some(([id]) => !this.clicks[id])) return this.render();
+    const [W, H] = this.size, focal = this.facts.focal35, clicks = this.clicks;
+    const sun = measureSun(clicks, (Math.max(W, H) * (focal || 28)) / 36, W, H, !!focal);
+    this.endClicks();
+    if (!sun || sun.off > 25) this.note = sun ? 'These points are too close together to measure anything. Try a longer shadow.' : 'This does not fit together: the foot and the shadow must lie below the horizon.';
+    else { this.answers.sun = sunAnswer(sun, this.facts.taken, this.world.zones); this.update(); this.globe.goal = { lat: this.globe.lat, lon: this.globe.lon, zoom: 1 }; this.lookAt('globe'); }
+    this.render();
   }
 
   toggleNear(id) { this.near = this.near.includes(id) ? this.near.filter((n) => n !== id) : [...this.near, id]; this.render(); }
@@ -227,7 +270,7 @@ export class Find {
   }
 
   render(typed = '') {
-    const step = this.step, q = QUESTIONS.find((x) => x.id === step), out = [], order = STEPS;
+    const step = this.step, q = QUESTIONS.find((x) => x.id === step), out = [], order = STEPS.filter((s) => s !== 'sun' || this.facts.taken);
     const title = (t, sub) => out.push(make('h2', { textContent: t }), ...(sub ? [make('p', { className: 'soft', textContent: sub })] : []));
     const options = (...c) => out.push(make('div', { className: 'choices' }, ...c));
     if (this.busy) { out.push(make('h2', { className: 'busy', textContent: this.busy })); $('ask').replaceChildren(...out); return; }
@@ -243,7 +286,20 @@ export class Find {
     } else if (step === 'near') {
       title('What else is around?', 'Choose everything you see or suspect. This later finds the street, not the country.');
       options(...NEARBY.map(([id, name], i) => { const b = this.choice(LETTERS[i], name, () => this.toggleNear(id)); b.setAttribute('aria-pressed', this.near.includes(id)); return b; }));
-      options(this.choice('Enter', this.near.length ? 'Continue' : 'Nothing or not sure', () => this.go('idea'), '', 'choice next'));
+      options(this.choice('Enter', this.near.length ? 'Continue' : 'Nothing or not sure', () => this.go(this.facts.taken ? 'sun' : 'idea'), '', 'choice next'));
+    } else if (step === 'sun') {
+      const sun = this.answers.sun, next = this.clicks && CLICKS.find(([id]) => !this.clicks[id]), { text, offset } = this.facts.taken;
+      const clock = `${text.slice(8, 10)}.${text.slice(5, 7)}.${text.slice(0, 4)}, ${text.slice(11, 16)}`;
+      if (next) {
+        title(next[1], next[2]);
+        options(next[0] === 'level' && this.small('N', 'Not sure', () => this.clicked([0, this.size[1] / 2])), this.small('U', 'Undo', () => this.undoClick()));
+      } else if (sun) {
+        title(`The sun stood ${Math.round(sun.angle)}° high`, `Give or take ${Math.max(1, Math.round(sun.off))}°. The globe now shows where that was so on ${clock}${offset ? '' : ', if the camera clock showed local time'}.`);
+        options(this.choice('Enter', 'Continue', () => this.go('idea'), '', 'choice next'), this.small('R', 'Measure again', () => this.startClicks()));
+      } else {
+        title('Do you see a clear shadow?', `The photo was taken on ${clock}. With that, the shadow of a pole, a sign or a person shows how far north or south you are.`);
+        options(this.choice('A', 'Yes, measure it', () => this.startClicks()), this.small('N', 'No, or not sure', () => this.go('idea')));
+      }
     } else if (step === 'idea') {
       title('Do you have any clue?');
       out.push(this.field('A country, a town, or a name you can read in the photo', 'Poland, Lyon, Ascot Premium Hotel', 'No idea', (t) => this.useIdea(t), typed));

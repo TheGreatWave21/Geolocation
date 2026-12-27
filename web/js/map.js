@@ -36,7 +36,7 @@ function cone(c, to, pose, halfView, length) {
   c.beginPath(); c.moveTo(...o); c.lineTo(...at(-halfView)); c.lineTo(...at(halfView)); c.closePath();
 }
 
-export function drawMap(canvas, region, view, pose, halfView, pins = [], target = null) {
+export function drawMap(canvas, region, view, pose, halfView, pins = [], target = null, streets = null) {
   const [c, w, h] = fitCanvas(canvas);
   if (!region) return null;
   const f = frame(w, h, view.centre, view.scale);
@@ -55,6 +55,8 @@ export function drawMap(canvas, region, view, pose, halfView, pins = [], target 
       seen.add(r.name); c.fillText(r.name, x, y);
     }
   }
+  c.fillStyle = '#a5a5a3';
+  for (const p of streets?.spots ?? []) { c.beginPath(); c.arc(...f.to(p), 2.5, 0, 7); c.fill(); }   // here somebody took a street picture
   if (pose) {
     cone(c, f.to, pose, halfView, 90); c.globalAlpha = 0.3; c.fillStyle = TURQ; c.fill(); c.globalAlpha = 1;
     const [x, y] = f.to([pose.x, pose.y]);
@@ -67,6 +69,14 @@ export function drawMap(canvas, region, view, pose, halfView, pins = [], target 
     c.strokeText(target.label, x + 24, y + 5); c.fillText(target.label, x + 24, y + 5);
   }
   for (const p of pins) { c.beginPath(); c.arc(...f.to([p.x, p.y]), 7, 0, 7); c.strokeStyle = WHITE; c.lineWidth = 2; c.stroke(); }
+  c.font = '600 15px Bahnschrift, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  (streets?.found ?? []).forEach((p, i) => {   // matches: numbers beside their spot, so that the camera dot stays visible
+    const [x, y] = f.to(p), on = i === streets.chosen;
+    c.beginPath(); c.arc(x, y - 26, 13, 0, 7); c.fillStyle = on ? TURQ : WHITE; c.fill();
+    c.beginPath(); c.moveTo(x, y - 13); c.lineTo(x, y - 4); c.strokeStyle = on ? TURQ : WHITE; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#000'; c.fillText(i + 1, x, y - 25);
+  });
+  c.textBaseline = 'alphabetic';
   return f;
 }
 

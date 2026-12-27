@@ -1,6 +1,7 @@
 import { View } from './scene.js';
 import { Find } from './find.js';
 import { Lab } from './lab.js';
+import { Streets } from './streets.js';
 import { readExif } from './exif.js';
 import { dotText } from './dots.js';
 import { drawMap, drawMini, drawPicker, nearestCorner } from './map.js';
@@ -65,6 +66,7 @@ async function usePhoto(url, credit = '') {
   app.photo = { W: image.naturalWidth, H: image.naturalHeight, credit };
   view.setPhoto(image, app.photo.W, app.photo.H);
   Object.assign(app, { pose: null, pins: [], region: null });
+  streets.reset();
 }
 function useRegion(region) {
   app.region = region;
@@ -79,7 +81,7 @@ async function openFile(file) {
     app.facts = facts;
     go('find');
     lab.open(file, $('photo'), buffer).catch((e) => lab.note(e.message));
-    find.start($('photo').src, $('photo'), facts).catch((e) => alertStart(e.message));
+    find.start($('photo').src, $('photo'), { ...facts, taken: lab.facts.taken }).catch((e) => alertStart(e.message));
   } catch (error) {
     alertStart(error.name === 'EncodingError' ? 'This file cannot be opened. Use a JPEG, PNG or WebP photo.'
       : error.name === 'NotReadableError' ? 'Windows did not let the app read this file. Copy it to another folder and try again.' : error.message);
@@ -93,12 +95,25 @@ async function openArea(lat, lon, label) {
   const region = saved ? await api('/api/region/' + saved.id)
     : await api('/api/region', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lat, lon, radius: 500 }) });
   useRegion(region);
+  streets.reset();
   Object.assign(app, { pose: null, pins: [], target: { at: toLocal(region, lat, lon), label } });
   app.map.centre = app.target.at; app.map.scale *= 1.6;
   if (app.facts.lat === lat && app.facts.lon === lon) placeCamera(...app.target.at, app.facts.heading);
   go('place');
 }
-const find = new Find(api, openArea), lab = new Lab((lat, lon) => find.showPlace(lat, lon));
+const find = new Find(api, openArea, (...a) => lab.pick(...a)), lab = new Lab((lat, lon) => find.showPlace(lat, lon));
+const streets = new Streets(api, (r) => {
+  const at = toLocal(app.region, r.lat, r.lon);
+  placeCamera(...at);
+  if (r.heading !== null) app.pose.yaw = wrap(r.heading * DEG);
+  app.map.centre = at;
+  body.classList.add('ready'); hint('Same place? Press E to look around in Google Street View, or V to fit the photo', 8); poseMoved();
+}, redraw);
+/** Search closely around the camera if the user has placed it, otherwise the whole map. */
+function compareStreets() {
+  const [lat, lon] = app.pose ? toLatLon(app.region, app.pose.x, app.pose.y) : [app.region.lat, app.region.lon];
+  streets.start($('photo'), { lat, lon, radius: app.pose ? 250 : app.region.radius });
+}
 function placeCamera(x, y, heading) {
   const { W, H } = app.photo, old = app.pose;
   const f = old?.f ?? (Math.max(W, H) * (app.facts?.focal35 || 28)) / 36;
@@ -183,7 +198,7 @@ const ADJUST = [['w a s d', 'move'], ['j l', 'turn'], ['i k', 'tilt'], ['n m', '
   ['b', 'blink'], ['p', 'add pin'], ['t', 'foot of wall'], ['z', 'undo pin'], ['g', 'auto-fit'], ['e', 'Street View'], ['v', 'map'], [' ', 'lock']];
 const KEYS = {
   start: [], find: [], adjust: ADJUST,
-  place: [['w a s d', 'move'], ['j l', 'turn'], ['e', 'Street View'], ['v', 'see the photo']],
+  place: [['w a s d', 'move'], ['j l', 'turn'], ['c', 'compare streets'], ['e', 'Street View'], ['v', 'see the photo']],
   locked: [['w a s d', 'fly'], ['j l', 'turn'], ['i k', 'tilt'], ['r f', 'up, down'], ['c', 'copy position'], ['e', 'Street View'], ['p', 'replay'], ['v', 'back to photo']],
 };
 const HELD = new Set('wasdjliknmrfuo');
@@ -222,6 +237,8 @@ function streetView() {
 }
 
 function press(k) {
+  if (app.screen === 'place' && /^[1-6]$/.test(k)) return void streets.pick(Number(k) - 1);
+  if (app.screen === 'place' && k === 'c') return compareStreets();
   if (k === 'e' && KEYS[app.screen].some(([keys]) => keys === 'e') && app.region) return streetView();
   if (!KEYS[app.screen].some(([keys]) => (keys === ' ' ? k === ' ' : keys.split(' ').includes(k)))) return;
   if (app.screen === 'place' && !app.pose) return;
@@ -344,6 +361,7 @@ $('mini').ontransitionend = redraw;
 
 $('another').onclick = () => $('file').click();
 $('street-view').onclick = streetView;
+$('compare').onclick = (e) => { compareStreets(); e.currentTarget.blur(); };
 $('elsewhere').onclick = () => { if (app.photo.credit) return go('start'); go('find'); find.render(); };
 $('open').onclick = () => $('file').click();
 $('file').onchange = (e) => { openFile(e.target.files[0]); e.target.value = ''; };
@@ -479,7 +497,7 @@ function tick(now) {
   if (dirty || (movedAt !== null && app.screen === 'adjust')) {
     dirty = false;
     if (app.screen === 'place') {
-      mapFrame = drawMap($('map'), app.region, app.map, app.pose, app.pose ? halfView() : 0, app.pins, app.target);
+      mapFrame = drawMap($('map'), app.region, app.map, app.pose, app.pose ? halfView() : 0, app.pins, app.target, { spots: streets.spots.map((s) => toLocal(app.region, ...s)), found: streets.found.map((r) => toLocal(app.region, r.lat, r.lon)), chosen: streets.chosen });
       if (app.pose) { drawWhere(); drawCompass(); }
     } else if (app.screen === 'adjust') drawAdjust(now);
     else if (app.screen === 'locked') drawLocked();
@@ -491,4 +509,4 @@ new ResizeObserver(() => body.style.setProperty('--keys', $('keys').offsetHeight
 $('title').innerHTML = dotText('Geolocation');
 view.resize(innerWidth, innerHeight);
 requestAnimationFrame(tick);
-window.geolocation = { app, find, lab, project };  // handy in the browser console and for tests
+window.geolocation = { app, find, lab, streets, project };  // handy in the browser console and for tests

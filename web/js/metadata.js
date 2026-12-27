@@ -1,5 +1,6 @@
 // Reads everything a photo file says about itself. The bytes come from strangers, so every reader
 // must survive damaged or invented values. No browser code, so Node can test it.
+import { toUTC } from './sun.js';
 
 const text = (b, from = 0, to = b.length) => { let s = ''; for (let i = from; i < Math.min(to, b.length); i++) s += String.fromCharCode(b[i]); return s; };
 const utf8 = (b) => new TextDecoder().decode(b);
@@ -99,6 +100,13 @@ function show(tag, type, values, count, bytes) {
   return values ? values.slice(0, 12).map((x) => short(number(x))).join(', ') + (count > 12 ? ' …' : '') : `${count.toLocaleString('en')} values`;
 }
 
+/** When the photo was taken, by the camera's clock: {text: "2026:05:04 13:14:15", offset: "+02:00"}. The offset is often missing. */
+export function takenAt(tiff) {
+  const e = tiff?.raw.Exposure, text = e?.get(0x9003), offset = e?.get(0x9011);
+  if (typeof text !== 'string' || !toUTC(text)) return null;
+  return { text, offset: /^[+-]\d\d:\d\d$/.test(offset ?? '') ? offset : null };
+}
+
 /** Position, height, direction and time from the EXIF block, as far as they are there. */
 export function position(tiff) {
   const g = tiff?.raw.Position;
@@ -185,5 +193,5 @@ export function readPhotoFile(b) {
   const tiff = exif ? readTiff(exif) : null, groups = [...(tiff?.groups ?? [])];
   if (notes.length) groups.push({ name: 'Text in the file', rows: notes });
   if (xmp) { const rows = readXmp(utf8(xmp)); if (rows.length) groups.push({ name: 'Editing notes (XMP)', rows }); }
-  return { kind: jpeg ? 'JPEG' : blocks.length ? (starts(b, 'RIFF') ? 'WebP' : 'PNG') : 'unknown', groups, position: position(tiff), thumb: tiff?.thumb ?? null, turn: tiff?.raw['Camera and file']?.get(0x112)?.[0] ?? 1, jpeg, credentials: readCredentials(parts, blocks) };
+  return { kind: jpeg ? 'JPEG' : blocks.length ? (starts(b, 'RIFF') ? 'WebP' : 'PNG') : 'unknown', groups, position: position(tiff), taken: takenAt(tiff), thumb: tiff?.thumb ?? null, turn: tiff?.raw['Camera and file']?.get(0x112)?.[0] ?? 1, jpeg, credentials: readCredentials(parts, blocks) };
 }

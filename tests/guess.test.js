@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fits, readIdea, makeFinder, makeSpread, chances, searchArea, byCountry, frame, sizeText, DOT_KM2, townNear, readCoordinates, kilometres } from '../web/js/guess.js';
+import { fits, readIdea, makeFinder, makeSpread, chances, searchArea, byCountry, frame, sizeText, DOT_KM2, townNear, readCoordinates, kilometres, bestSpots } from '../web/js/guess.js';
 
 const load = (n) => JSON.parse(readFileSync(new URL('../web/data/' + n, import.meta.url), 'utf8'));
 const world = load('world.json'), cities = load('cities.json'), find = makeFinder(world.dots);
@@ -80,4 +80,10 @@ test('the globe is framed around the area, also across the date line', () => {
 test('coordinates are recognised, other text is not', () => {
   assert.deepEqual(readCoordinates('50.06, -19.94'), [50.06, -19.94]);
   for (const t of ['Main Street 5', '95, 10', 'Paris', '12']) assert.equal(readCoordinates(t), null);
+});
+
+test('street matches: the best picture of every spot, at most six', () => {
+  const at = (m, score) => ({ lat: 45 + m / 111200, lon: 5, score });
+  assert.deepEqual(bestSpots([at(0, 9), at(10, 8), at(40, 7), at(20, 6)]).map((r) => r.score), [9, 7]);
+  assert.equal(bestSpots(Array.from({ length: 20 }, (_, i) => at(i * 100, 20 - i))).length, 6);
 });

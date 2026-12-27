@@ -3,7 +3,7 @@
     python app.py            start the app and open the browser
     python app.py --no-open  start without opening the browser
 
-Internet is needed only to look up names or surroundings and to download a new map area. Photos are never sent.
+Internet is needed only to look up names or surroundings and to download a new map area or street pictures. Photos are never sent.
 """
 import argparse
 import json
@@ -19,6 +19,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ai import LocationAI
+from streets import StreetSearch
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -29,6 +30,7 @@ SEARCH = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "geolocation-app/0.2"
 MAX_PHOTO = 12_000_000  # bytes
 AI = LocationAI()
+STREETS = StreetSearch(AI)
 METRES_PER_FLOOR = 3.4
 ROOF_EXTRA = 1.5
 DEFAULT_FLOORS = 3
@@ -291,6 +293,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(200, json.loads(file.read_text(encoding="utf-8")))
         if path == "/api/ai":
             return self.reply(200, {"state": AI.state, "problem": AI.problem})
+        if path == "/api/streets":
+            return self.reply(200, STREETS.status())
         if path == "/api/search":
             return self.search()
         if path == "/api/nearby":
@@ -327,12 +331,30 @@ class Handler(SimpleHTTPRequestHandler):
         except ConnectionError as error:
             return self.reply(502, {"error": f"{error} Check the internet connection and try again."})
 
-    def guess(self):
+    def photo(self):
+        """The uploaded photo, or None after answering with an error."""
         size = int(self.headers.get("Content-Length", 0))
-        if not 0 < size <= MAX_PHOTO:
-            return self.reply(413, {"error": "The photo is too large."})
+        if 0 < size <= MAX_PHOTO:
+            return self.rfile.read(size)
+        self.reply(413, {"error": "The photo is too large."})
+        return None
+
+    def streets(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         try:
-            return self.reply(200, AI.guess(self.rfile.read(size)))
+            lat, lon, radius = check_area({key: values[0] for key, values in query.items()})
+        except (KeyError, ValueError):
+            return self.reply(400, {"error": "The position is not valid."})
+        photo = self.photo()
+        if photo:
+            self.reply(200, {"id": STREETS.start(photo, lat, lon, radius)})
+
+    def guess(self):
+        photo = self.photo()
+        if not photo:
+            return None
+        try:
+            return self.reply(200, AI.guess(photo))
         except RuntimeError as error:
             return self.reply(503, {"error": str(error)})
         except ValueError as error:
@@ -343,6 +365,8 @@ class Handler(SimpleHTTPRequestHandler):
         # Other websites cannot send image/jpeg here: the browser asks first, and this server never agrees.
         if self.path == "/api/guess" and kind == "image/jpeg" and self.from_this_computer():
             return self.guess()
+        if self.path.split("?")[0] == "/api/streets" and kind == "image/jpeg" and self.from_this_computer():
+            return self.streets()
         is_json = (self.headers.get("Content-Type") or "").startswith("application/json")
         if self.path != "/api/region" or not is_json or not self.from_this_computer():
             return self.reply(404, {"error": "Unknown request."})

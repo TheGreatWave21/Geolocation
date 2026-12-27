@@ -38,15 +38,20 @@ export class Lab {
     this.lens = document.createElement('canvas');
     $('tools').append(...TOOLS.map((t, i) => make('button', { className: 'tool', id: 'tool-' + t.id, onclick: () => this.use(t.id) }, i < 10 && make('kbd', { textContent: i }), t.name)));
     const c = this.canvas, at = (e) => [e.offsetX, e.offsetY];
-    c.onpointerdown = (e) => { this.drag = at(e); c.setPointerCapture(e.pointerId); };
+    c.onpointerdown = (e) => { this.drag = this.pressed = at(e); c.setPointerCapture(e.pointerId); };
     c.onpointermove = (e) => {
       this.mouse = at(e);
       if (this.drag) { this.view.x += this.mouse[0] - this.drag[0]; this.view.y += this.mouse[1] - this.drag[1]; this.view.free = true; this.drag = this.mouse; }
       this.dirty = true;
     };
-    c.onpointerup = c.onpointercancel = () => { this.drag = null; };
+    c.onpointerup = (e) => {
+      const [x, y] = at(e), v = this.view, u = (x - v.x) / v.s, t = (y - v.y) / v.s;
+      this.drag = null;
+      if (this.picking && this.pressed && Math.hypot(x - this.pressed[0], y - this.pressed[1]) < 5 && u >= 0 && t >= 0 && u <= this.W && t <= this.H) this.picking([u, t]);
+    };
+    c.onpointercancel = () => { this.drag = null; };
     c.onpointerleave = () => { this.mouse = null; this.dirty = true; };
-    c.ondblclick = () => { this.view.free = false; this.dirty = true; };
+    c.ondblclick = () => { if (this.picking) return; this.view.free = false; this.dirty = true; };
     c.onwheel = (e) => {
       e.preventDefault();
       const v = this.view, [x, y] = at(e), s = Math.max(this.fitScale * 0.5, Math.min(40, v.s * Math.exp(-e.deltaY * 0.0016)));
@@ -60,7 +65,7 @@ export class Lab {
     this.worker = new Worker(new URL('lab-worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }) => this.arrived(data);
     this.worker.onerror = () => this.arrived({ id: this.job, error: 'This tool could not start.' });
-    Object.assign(this, { file, image, bytes: new Uint8Array(buffer), W: image.naturalWidth, H: image.naturalHeight, view: { x: 0, y: 0, s: 1, free: false }, layer: null, links: null, preview: null, job: 0, ready: false, running: false, waiting: false });
+    Object.assign(this, { file, image, bytes: new Uint8Array(buffer), W: image.naturalWidth, H: image.naturalHeight, view: { x: 0, y: 0, s: 1, free: false }, layer: null, links: null, preview: null, picking: null, clicks: {}, job: 0, ready: false, running: false, waiting: false });
     try { this.facts = readPhotoFile(this.bytes); } catch { this.facts = { kind: 'unknown', groups: [], position: null, thumb: null, jpeg: null, credentials: null }; }
     this.settings.ela.quality = Math.max(40, Math.min(99, this.facts.jpeg?.quality ?? 90));   // compare like with like
     this.use('photo');
@@ -216,7 +221,19 @@ export class Lab {
       for (const { from, to } of this.links) { c.moveTo(v.x + from[0] * this.W * v.s, v.y + from[1] * this.H * v.s); c.lineTo(v.x + to[0] * this.W * v.s, v.y + to[1] * this.H * v.s); }
       c.stroke();
     }
+    this.drawShadow(c, v);
     if (this.tool.id === 'magnifier' && this.mouse && !this.drag) this.drawLens(c, s);
+  }
+
+  /** The sun step: call `picking(point)` for every click on the photo. null ends it. `clicks` holds the points to draw. */
+  pick(picking, clicks = {}) { this.picking = picking; this.clicks = clicks; this.canvas.style.cursor = picking ? 'crosshair' : ''; this.dirty = true; }
+  drawShadow(c, v) {
+    const { foot, top, tip, level } = this.clicks, to = ([u, t]) => [v.x + u * v.s, v.y + t * v.s];
+    const line = (a, b, dash = []) => { for (const [colour, width] of [['#000', 6], ['#2fe3d3', 2.5]]) { c.strokeStyle = colour; c.lineWidth = width; c.setLineDash(dash); c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); } c.setLineDash([]); };
+    if (foot && top) line(to(foot), to(top));
+    if (foot && tip) line(to(foot), to(tip), [8, 6]);
+    if (level) line(to([0, level[1]]), to([this.W, level[1]]), [2, 8]);
+    for (const p of [foot, top, tip]) if (p) { c.beginPath(); c.arc(...to(p), 6, 0, 7); c.fillStyle = '#f5f5f3'; c.fill(); c.strokeStyle = '#000'; c.lineWidth = 2; c.stroke(); }
   }
 
   /** `zoom` compares with what is on the screen, so the lens always enlarges. */
