@@ -384,7 +384,7 @@ function nearestStreet({ x, y }) {
   }
   return name;
 }
-/** Whole words only: "Katrineholms kommun" becomes "Katrineholms". */
+/** Whole words only: "Freiburg im Breisgau" becomes "Freiburg im". */
 function shortName(name) {
   const cut = name.length > 14 ? name.slice(0, 15).replace(/\s+\S*$/, '') : name;
   return cut.slice(0, 14);
