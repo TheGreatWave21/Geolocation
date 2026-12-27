@@ -95,6 +95,10 @@ These tools give hints, not proof. In a test with 29 photos, clone detection fou
 - `web/js/main.js`: screens, keys and pins
 - `web/js/map.js`, `dots.js`, `exif.js`: maps, dot lettering, photo metadata
 
+## License
+
+The code is under the [MIT License](LICENSE). The map data, the demo photo, the town list and the other material listed below keep their own licenses.
+
 ## Credits
 
 - Map data: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). In the demo map, six building heights were measured in the photo.
